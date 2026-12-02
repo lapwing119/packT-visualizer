@@ -1,0 +1,14 @@
+{
+  "name": "packvium-visualizer-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Packvium integration for the Xebet 3D packing workbench",
+  "scripts": {
+    "check": "node --check theme.js && node --check packer.js && node --check cargo.js && node --check packing-jobs.js && node --check packvium-api.js && node --check packvium-layout.js && node --check packvium-workbench.js && node --check xebet-editor.js && node --check item-labels.js && node --check app.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.3"
+  },
+  "license": "MIT"
+}

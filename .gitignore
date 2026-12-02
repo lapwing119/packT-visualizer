@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+node_modules/
+*.log
+
+# Local backups and private environment configuration
+.change-backups/
+.env
+.env.*
+!.env.example
+
+# Additional local virtual environment names
+venv/
+env/
+.even/

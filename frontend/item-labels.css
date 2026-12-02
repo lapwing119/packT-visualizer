@@ -1,0 +1,6 @@
+.item-label-control {display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap;}
+.item-label-control[hidden],.item-label-layer[hidden],.item-instance-badge[hidden]{display:none!important;}
+.item-label-layer {position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;}
+.item-instance-badge {position:absolute;transform:translate(-50%,-50%);border:2px solid;border-radius:5px;background:rgba(255,255,255,.55);color:#111827;padding:2px 5px;font:600 11px/1.2 system-ui,sans-serif;box-shadow:0 1px 3px #0005;white-space:nowrap;}
+.item-instance-badge.selected {z-index:2;background:rgba(255,244,184,.5);outline:2px solid #875c00;font-size:13px;}
+.manual-piece-code {font-weight:700;color:var(--text-secondary);font-size:.75rem;white-space:nowrap;}

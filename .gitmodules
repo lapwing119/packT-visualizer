@@ -1,0 +1,6 @@
+[submodule "upstream/packvium"]
+	path = upstream/packvium
+	url = https://github.com/packvium/packvium-python.git
+[submodule "upstream/xebet"]
+	path = upstream/xebet
+	url = https://github.com/Xebet/3d-packing-simulator.git

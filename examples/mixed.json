@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "units": {"length": "mm", "weight": "g"},
+  "containers": [
+    {"id": "carton", "quantity": 2, "dimensions": ["600.25", "400", "350"], "max_payload_g": "5000"}
+  ],
+  "items": [
+    {"id": "console", "quantity": 3, "dimensions": ["260.125", "170", "120"], "weight_g": "2100", "keep_upright": true},
+    {"id": "accessory", "quantity": 2, "dimensions": ["125.5", "95", "80"], "weight_g": "250", "must_be_on_floor": true},
+    {"id": "oversize", "quantity": 1, "dimensions": ["620", "410", "360"], "weight_g": "500"}
+  ],
+  "configuration": {
+    "minimum_support_ratio": "0.75",
+    "clearance_mm": "0",
+    "time_limit_ms": 3000,
+    "solver_profile": "balanced",
+    "alternatives": 1
+  }
+}

@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="light-theme">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 智能装箱模拟器 & 交互式排布系统</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src blob:; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#e8eef1">
+    <script src="./theme.js"></script>
+    <link rel="stylesheet" href="./style.css">
+    <link rel="stylesheet" href="./packvium.css">
+    <link rel="icon" href="data:,">
+    <meta name="description" content="本地 Packvium 装箱求解、Three.js 三维布局回放与手动编辑校验。">
+    <meta name="keywords" content="3D装箱,bin packing,装箱模拟器,packing simulator,Three.js,Web Workers">
+    <meta property="og:title" content="3D 智能装箱模拟器 & 交互式排布系统">
+    <meta property="og:description" content="高性能离线 3D 装箱配载系统，支持多核并行计算与实时 3D 可视化。">
+    <meta property="og:type" content="website">
+
+    <!-- 加载非 ESM 版本的 Three.js 核心库及其经典控制器插件 -->
+    <script src="./vendor/three.min.js" defer></script>
+    <script src="./vendor/OrbitControls.js" defer></script>
+    <script src="./vendor/TransformControls.js" defer></script>
+    <link rel="stylesheet" href="./item-labels.css">
+</head>
+<body data-packing-engine="packvium">
+    <noscript><p class="noscript-note">本工具需要 JavaScript 才能计算和显示三维布局。所有计算均在本机完成。</p></noscript>
+    <a class="skip-link" href="#workspace">跳到三维工作区</a>
+    <!-- 顶部标题栏 -->
+    <header>
+        <div class="logo-group">
+            <div class="logo-icon">
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                    <line x1="9" y1="3" x2="9" y2="21"></line>
+                    <line x1="15" y1="3" x2="15" y2="21"></line>
+                    <line x1="3" y1="9" x2="21" y2="9"></line>
+                    <line x1="3" y1="15" x2="21" y2="15"></line>
+                </svg>
+            </div>
+            <h1>3D 智能装箱模拟器</h1>
+            <span class="header-tag">Packvium 工作台</span>
+        </div>
+        <div class="header-actions">
+            <button type="button" id="about-toggle" class="btn btn-secondary">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                <span>关于 / About</span>
+            </button>
+            <select id="theme-toggle" class="btn btn-secondary" aria-label="界面主题">
+                <option value="system">跟随系统</option>
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
+            </select>
+
+        </div>
+    </header>
+
+    <button type="button" class="mobile-config-toggle btn btn-secondary" id="config-toggle" aria-expanded="false" aria-controls="configuration">展开装箱配置</button>
+    <!-- 主容器 -->
+    <main id="main-content">
+        <!-- 左侧控制面板 -->
+        <aside class="sidebar" aria-label="装箱配置">
+            <div class="sidebar-content" id="configuration">
+
+                <!-- 1. 容器尺寸配置 -->
+                <div class="control-group" id="tour-container-config">
+                    <div class="group-title">
+                        <span>容器与承载</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-field">
+                            <label for="bin-l">长度 (L)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-l" value="60" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="bin-w">宽度 (W)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-w" value="40" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="bin-h">高度 (H)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-h" value="50" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-field">
+                            <label for="bin-empty-weight">箱子空重</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-empty-weight" value="1.5" step="0.1" min="0" max="100000" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">kg</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="bin-max-weight">整箱限重</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-max-weight" value="21.0" step="0.1" min="0.01" max="100000" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">kg</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="bin-divisor">泡货系数</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="bin-divisor" value="8000" min="1" max="100000" autocomplete="off" inputmode="decimal">
+                            </div>
+                        </div>
+                    </div>
+                    <div id="pack-container-fields" class="pack-section">
+                        <div class="input-row">
+                            <div class="input-field">
+                                <label for="bin-quantity">容器数量</label>
+                                <div class="input-wrapper"><input id="bin-quantity" type="number" value="1" min="1" max="40" step="1"></div>
+                            </div>
+                            <button type="button" id="add-bin-btn" class="btn btn-secondary pack-align-end">添加其他规格</button>
+                        </div>
+                        <p class="pack-help">容器可装货重等于整箱限重减去空箱重量。</p>
+                        <div id="extra-bins"></div>
+                    </div>
+                </div>
+
+                <!-- 2. 工作模式切换 (Tab) -->
+                <div class="tab-container" id="tour-modes" role="tablist" aria-label="装箱模式">
+                    <button type="button" id="tab-auto" class="tab active" role="tab" aria-selected="true" aria-controls="auto-panel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"></path></svg>
+                        自动算法装箱
+                    </button>
+                    <button type="button" id="tab-manual" class="tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="manual-panel">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path></svg>
+                        手动交互排布
+                    </button>
+                </div>
+
+                <!-- 4A. 自动模式专用面板 -->
+                <div class="control-group" id="auto-panel" role="tabpanel" aria-labelledby="tab-auto">
+                    <div class="group-title">
+                        <span>自动装箱</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                    </div>
+
+                    <label class="pack-select-control" for="packing-engine">求解引擎
+                        <select id="packing-engine"><option value="packvium" selected>Packvium</option><option value="xebet">Xebet 原算法</option></select>
+                    </label>
+                    <div id="pack-settings" class="pack-section">
+                        <label class="pack-select-control" for="pack-search-mode">搜索模式
+                            <select id="pack-search-mode"><option value="balanced" selected>均衡</option><option value="enhanced">增强（自动尝试共同边长对齐）</option></select>
+                        </label>
+                        <p class="pack-help">增强模式保留通用搜索，并在原有朝向限制内尝试共同边长对齐，校验后选更好的布局。建议时限 10000 ms；不保证每次都能全装。</p>
+                        <div class="input-row">
+                            <div class="input-field"><label for="pack-support">最小底部支撑</label><div class="input-wrapper"><input id="pack-support" type="number" value="75" min="0" max="100" step="any"><span class="input-unit">%</span></div></div>
+                            <div class="input-field"><label for="pack-clearance">单面间隙</label><div class="input-wrapper"><input id="pack-clearance" type="number" value="0" min="0" max="500" step="any"><span class="input-unit">mm</span></div></div>
+                            <div class="input-field"><label for="pack-timeout">求解时限</label><div class="input-wrapper"><input id="pack-timeout" type="number" value="1500" min="1" max="10000" step="1"><span class="input-unit">ms</span></div></div>
+                        </div>
+                        <p class="pack-help">支撑率为有效支撑面积占底面积的比例，设为 0 时允许悬空。单面间隙填写包装外尺寸以外的余量。两件货物之间预留两倍间隙，距箱壁预留一倍。Packvium 按扩张后的盒面判断落地和计算支撑。</p>
+                    </div>
+                    <div id="legacy-settings" hidden>
+                        <label>
+                            <span>重力支撑率至少 50%</span>
+                            <input type="checkbox" id="cfg-stability" checked>
+                        </label>
+                        <label>
+                            <span>优先尝试大件</span>
+                            <input type="checkbox" id="cfg-bigger-first" checked>
+                        </label>
+                    </div>
+
+                    <button type="button" id="calc-qty-btn" class="btn btn-secondary" hidden>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="15"></line><line x1="15" y1="9" x2="9" y2="15"></line></svg>
+                        智能配载数量计算
+                    </button>
+                    <button type="button" id="run-pack-btn" class="btn btn-primary">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                        开始计算智能装箱
+                    </button>
+                    <button type="button" id="alternative-pack-btn" class="btn btn-secondary" disabled hidden>换一种装箱方式</button>
+                    <button type="button" id="restore-best-btn" class="btn btn-secondary" hidden>恢复最佳方案</button>
+                    <p id="packing-comparison" class="packing-comparison" role="status" hidden></p>
+
+                    <!-- 分步装载动画栏 (动画播放器) -->
+                    <div id="anim-section" style="display: none;">
+                        <div class="anim-controls">
+                            <button type="button" id="anim-prev" class="btn btn-secondary" aria-label="上一步" title="上一步">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+                            </button>
+                            <button type="button" id="anim-play" class="btn btn-secondary" aria-label="播放" title="播放">
+                                <svg aria-hidden="true" id="play-icon" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                            </button>
+                            <button type="button" id="anim-next" class="btn btn-secondary" aria-label="下一步" title="下一步">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+                            </button>
+
+                            <div class="anim-timeline-wrapper">
+                                <div class="timeline-header">
+                                    <span id="replay-label">布局回放</span>
+                                    <span id="step-counter">0 / 0</span>
+                                </div>
+                                <input type="range" id="anim-timeline" aria-label="装箱回放步骤" class="timeline-slider" min="0" max="0" value="0">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+
+                <!-- 3. 产品清单配置 -->
+                <div class="control-group" id="tour-box-config">
+                    <div class="group-title">
+                        <span>产品清单</span><span id="inventory-summary" class="inventory-summary">0 种 / 0 件</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+                    </div>
+
+                    <details class="product-editor"><summary id="product-editor-title">添加产品规格</summary>
+                    <div class="input-row">
+                        <div class="input-field">
+                            <label for="item-name">产品名称</label>
+                            <div class="input-wrapper">
+                                <input type="text" id="item-name" value="盒子A" maxlength="80" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="item-color">颜色</label>
+                            <input type="color" id="item-color" class="color-input" value="#6366f1">
+                        </div>
+                    </div>
+
+                    <div class="input-row">
+                        <div class="input-field">
+                            <label for="item-l">长 (l)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-l" value="15" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="item-w">宽 (w)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-w" value="10" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <label for="item-h">高 (h)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-h" value="12" min="0.01" max="500" step="any" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">cm</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="input-row">
+                        <div class="input-field">
+                            <label for="item-weight">单重</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-weight" value="1.5" step="0.1" min="0" max="100000" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">kg</span>
+                            </div>
+                        </div>
+                        <div class="input-field legacy-product-field">
+                            <label for="item-ratio">Xebet 配比</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-ratio" value="0" min="0" max="100000" step="1" autocomplete="off" inputmode="decimal">
+                            </div>
+                        </div>
+                        <div class="input-field legacy-product-field">
+                            <label for="item-min-qty">Xebet 最少数量</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-min-qty" value="0" min="0" max="1000" step="1" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">个</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="pack-product-rules" class="pack-section">
+                        <div class="pack-checkboxes">
+                            <label><input id="item-keep-upright" type="checkbox">保持直立</label>
+                            <label><input id="item-floor-only" type="checkbox">必须落地</label>
+                            <label><input id="item-no-stack" type="checkbox">禁止上方堆叠</label>
+                        </div>
+                        <div class="input-row">
+                            <div class="input-field"><label for="item-top-load">顶部载荷上限</label><div class="input-wrapper"><input id="item-top-load" type="number" min="0" max="100000" step="any" placeholder="不限"><span class="input-unit">kg</span></div></div>
+                            <div class="input-field"><label for="item-support">该产品支撑率</label><div class="input-wrapper"><input id="item-support" type="number" min="0" max="100" step="any" placeholder="全局"><span class="input-unit">%</span></div></div>
+                        </div>
+                        <fieldset class="pack-orientation-rules">
+                            <legend>允许朝向</legend>
+                            <div class="pack-checkboxes">
+                                <label><input name="item-rotation" value="LWH" type="checkbox">LWH</label>
+                                <label><input name="item-rotation" value="LHW" type="checkbox">LHW</label>
+                                <label><input name="item-rotation" value="WLH" type="checkbox">WLH</label>
+                                <label><input name="item-rotation" value="WHL" type="checkbox">WHL</label>
+                                <label><input name="item-rotation" value="HLW" type="checkbox">HLW</label>
+                                <label><input name="item-rotation" value="HWL" type="checkbox">HWL</label>
+                            </div>
+                        </fieldset>
+                        <p class="pack-help">朝向按箱内长、宽、高排列。未勾选时允许所有符合直立设置的朝向。产品支撑率可提高全局最低值，顶部载荷按 Packvium 的支撑传力模型计算。</p>
+                    </div>
+                    <div class="input-row">
+                        <div class="input-field" id="qty-field">
+                            <label for="item-qty">数量 (Qty)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="item-qty" value="8" min="1" max="1000" step="1" autocomplete="off" inputmode="decimal">
+                                <span class="input-unit">个</span>
+                            </div>
+                        </div>
+                        <div class="input-field">
+                            <button type="button" id="add-item-btn" class="btn btn-secondary">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                                添加产品
+                            </button>
+                            <button type="button" id="cancel-edit-item-btn" class="btn btn-secondary" hidden>取消编辑</button>
+                        </div>
+                    </div>
+
+                    <!-- 产品展示列表 -->
+                    </details>
+                    <div class="inventory-list" id="inventory-items">
+                        <!-- 动态填充 -->
+                    </div>
+                    <div class="undo-row" id="inventory-undo" role="status" hidden><span>产品已删除</span><button type="button" class="btn btn-secondary" id="undo-inventory-btn">撤销删除</button></div>
+                </div>
+
+                <!-- 4B. 手动模式专用面板 -->
+                <div class="control-group" id="manual-panel" style="display: none;" role="tabpanel" aria-labelledby="tab-manual">
+                    <div class="group-title">
+                        <span>手动摆放控制</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><polyline points="12 8 8 12 12 16"></polyline><line x1="16" y1="12" x2="8" y2="12"></line></svg>
+                    </div>
+
+                    <div class="manual-control-panel">
+                        <!-- 当前选中物品状态 -->
+                        <div id="manual-status" class="selected-box-info">
+                            <span>请在右侧3D视口中双击盒子，或在下方列表中选中盒子进行编辑摆放。</span>
+                        </div>
+
+                        <!-- 坐标调整滑块组 -->
+                        <div id="manual-coords-group" class="coord-slider-group" style="display: none;">
+                            <div id="pack-coordinates" hidden>
+                                <p class="pack-help">角点坐标（cm），从容器左下后角量起。</p>
+                                <div class="input-row">
+                                    <div class="input-field"><label for="coord-x">X 宽</label><div class="input-wrapper"><input id="coord-x" type="number" step="any"></div></div>
+                                    <div class="input-field"><label for="coord-y">Y 高</label><div class="input-wrapper"><input id="coord-y" type="number" step="any"></div></div>
+                                    <div class="input-field"><label for="coord-z">Z 长</label><div class="input-wrapper"><input id="coord-z" type="number" step="any"></div></div>
+                                </div>
+                            </div>
+                            <div class="coord-slider-row">
+                                <label for="slider-x">X (宽)</label>
+                                <input type="range" id="slider-x" min="0" max="100" value="0">
+                                <span id="val-x" class="coord-value">0 cm</span>
+                            </div>
+                            <div class="coord-slider-row">
+                                <label for="slider-y">Y (高)</label>
+                                <input type="range" id="slider-y" min="0" max="100" value="0">
+                                <span id="val-y" class="coord-value">0 cm</span>
+                            </div>
+                            <div class="coord-slider-row">
+                                <label for="slider-z">Z (深)</label>
+                                <input type="range" id="slider-z" min="0" max="100" value="0">
+                                <span id="val-z" class="coord-value">0 cm</span>
+                            </div>
+
+                            <div>
+                                <button type="button" id="btn-gravity-drop" class="btn btn-secondary" title="按可见表面落下，编辑后请校验 Packvium 约束">
+                                    <svg aria-hidden="true" viewBox="0 0 24 24"><polyline points="7 13 12 18 17 13"></polyline><line x1="12" y1="18" x2="12" y2="6"></line></svg>
+                                    一键落底
+                                </button>
+                                <button type="button" id="btn-delete-placed" class="btn btn-danger">
+                                    <svg aria-hidden="true" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                    移出容器
+                                </button>
+                            </div>
+
+                            <div>
+                                <span>旋转朝向切换：</span>
+                                <div class="rotation-grid">
+                                    <button type="button" class="rotation-btn" data-rot="0">W-H-D (原)</button>
+                                    <button type="button" class="rotation-btn" data-rot="1">W-D-H</button>
+                                    <button type="button" class="rotation-btn" data-rot="2">H-W-D</button>
+                                    <button type="button" class="rotation-btn" data-rot="3">H-D-W</button>
+                                    <button type="button" class="rotation-btn" data-rot="4">D-W-H</button>
+                                    <button type="button" class="rotation-btn" data-rot="5">D-H-W</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 摆放清单 -->
+                        <div>
+                            <div>已摆入容器清单:</div>
+                            <div id="manual-placed-items" class="manual-items-list">
+                                <!-- 动态填充 -->
+                            </div>
+                            <div class="undo-row" id="placement-undo" role="status" hidden><span>物品已移出</span><button type="button" class="btn btn-secondary" id="undo-placement-btn">撤销移出</button></div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 版权页脚 -->
+            <div class="footer-note">
+                基于 Xebet 3D Packing Simulator、Three.js 和 Packvium
+            </div>
+        </aside>
+
+        <!-- 右侧 3D 渲染区 -->
+        <section class="viewport-container" id="workspace" aria-label="三维工作区" tabindex="-1">
+            <div class="workspace-heading">
+                <div><h2>装箱工作区</h2><p id="workspace-status" role="status">配置产品后开始计算，或切换手动排布</p></div>
+                <label id="item-label-control" class="item-label-control" hidden><input id="item-label-toggle" type="checkbox" checked>显示选中物品编号</label>
+                <span class="workspace-unit">尺寸 cm / 重量 kg</span>
+            </div>
+            <section id="pack-results" class="pack-results" aria-label="Packvium 方案" hidden>
+                <div class="pack-result-controls">
+                    <label class="pack-select-control" for="pack-plan">方案 <select id="pack-plan"></select></label>
+                    <label class="pack-select-control" for="pack-container">显示容器 <select id="pack-container"></select></label>
+                    <button id="pack-edit" type="button" class="btn btn-secondary">编辑此布局</button>
+                </div>
+                <p id="pack-summary" class="pack-help"></p>
+                <details id="pack-diagnostics" class="pack-diagnostics"><summary>求解状态与未装明细</summary><p id="pack-result-status"></p><ul id="pack-warnings"></ul><ul id="pack-unpacked-list"></ul></details>
+                <div id="pack-edit-controls" class="pack-edit-controls" hidden>
+                    <div class="pack-result-controls">
+                        <button id="pack-validate" type="button" class="btn btn-primary">校验编辑布局</button>
+                        <button id="pack-restore" type="button" class="btn btn-secondary">恢复原始布局</button>
+                        <p id="pack-validation-status" role="status"></p>
+                    </div>
+                    <ul id="pack-validation-issues" class="pack-issue-list" hidden></ul>
+                </div>
+            </section>
+            <section id="xebet-edit-controls" class="pack-results" aria-label="Xebet 布局编辑" hidden>
+                <div class="pack-result-controls">
+                    <button id="xebet-validate" type="button" class="btn btn-primary">校验布局</button>
+                    <button id="xebet-edit" type="button" class="btn btn-secondary">编辑布局</button>
+                    <button id="xebet-edit-back" type="button" class="btn btn-secondary" hidden>返回自动布局</button>
+                    <button id="xebet-edit-restore" type="button" class="btn btn-secondary">恢复原始布局</button>
+                </div>
+                <p id="xebet-validation-status" class="pack-help" role="status">尚未进行后端校验</p>
+                <ul id="xebet-validation-issues" class="pack-issue-list" hidden></ul>
+                <p id="xebet-edit-status" class="pack-help" role="status"></p>
+            </section>
+            <!-- 视口顶部悬浮数据看板 -->
+            <div id="viewport-stats-header">
+                <div class="v-stat-item">
+                    <span class="v-stat-label" id="v-total-weight-label">整箱总重</span>
+                    <span class="v-stat-value" id="v-total-weight">0.0 kg / 50.0 kg</span>
+                </div>
+                <div class="v-stat-divider"></div>
+                <div class="v-stat-item">
+                    <span class="v-stat-label">体积泡货值:</span>
+                    <span class="v-stat-value" id="v-dim-weight">0.0 kg</span>
+                </div>
+                <div class="v-stat-divider"></div>
+                <div class="v-stat-item">
+                    <span class="v-stat-label">配载明细:</span>
+                    <span class="v-stat-value" id="v-loaded-details">暂载入货物</span>
+                </div>
+            </div>
+
+            <!-- 视口操作浮动工具栏 -->
+            <div class="viewport-toolbar">
+                <div class="toolbar-group">
+                    <button type="button" id="view-reset-camera" class="toolbar-btn" title="复位摄像机视角" aria-label="复位摄像机视角">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 8l-4 4 4 4M16 12H8"></path></svg>
+                    </button>
+                </div>
+
+                <div class="toolbar-group">
+                    <!-- 网格开关 -->
+                    <button type="button" id="view-toggle-grid" class="toolbar-btn active" title="显示地面网格/轴向" aria-label="显示或隐藏地面网格与轴向" aria-pressed="true">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3V3z"></path><path d="M21 9H3M21 15H3M12 3v18"></path></svg>
+                    </button>
+                    <!-- 实体线框切换 -->
+                    <button type="button" id="view-toggle-wireframe" class="toolbar-btn" title="容器线框模式切换" aria-label="切换容器线框模式" aria-pressed="false">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+                    </button>
+                    <!-- 透明度调节 -->
+                    <div>
+                        <span>外壳透明度:</span>
+                        <input type="range" id="view-opacity" aria-label="容器外壳透明度" min="0" max="100" value="25">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Three.js 挂载节点 -->
+            <div id="canvas-container"><div id="viewport-empty" class="viewport-empty"><p>先配置，再看排布</p><span>点击“开始计算智能装箱”查看三维方案</span></div></div>
+                <!-- 5. 空间利用率看板 (Dashboard) -->
+                <div class="result-strip">
+                    <div class="group-title">
+                        <span>装箱结果</span>
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+                    </div>
+                    <div class="utilization-panel">
+                        <div class="utilization-circle-container">
+                            <svg aria-hidden="true" class="circle-svg" viewBox="0 0 80 80">
+                                <defs>
+
+                                </defs>
+                                <circle class="circle-bg" cx="40" cy="40" r="35"></circle>
+                                <circle class="circle-progress" id="efficiency-circle" cx="40" cy="40" r="35"></circle>
+                            </svg>
+                            <div class="utilization-text" id="efficiency-val-circle">0%</div>
+                        </div>
+                        <div class="utilization-desc">
+                            <h3 id="efficiency-status-text">无货物</h3>
+                            <p>已显示货物体积 ÷ 当前容器体积</p>
+                        </div>
+                    </div>
+
+                    <div class="dashboard-grid">
+                        <div class="stat-card">
+                            <span id="stat-packed-label" class="stat-label">已装载 / 清单件数</span>
+                            <span class="stat-val indigo" id="stat-packed-count">0 / 0 个</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">装载体积</span>
+                            <span class="stat-val cyan" id="stat-packed-vol">0 L</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">容器总容积</span>
+                            <span class="stat-val" id="stat-container-vol">60.0 L</span>
+                        </div>
+                        <div class="stat-card">
+                            <span class="stat-label">剩余空闲体积</span>
+                            <span class="stat-val" id="stat-free-vol">60.0 L</span>
+                        </div>
+                    </div>
+
+                    <!-- 装箱溢出警告 -->
+                    <div class="unpacked-warning" id="warning-section" style="display: none;">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                        <div class="unpacked-warning-details">
+                            <span class="unpacked-warning-title">未装入货物</span>
+                            <span id="warning-text">有 0 件物品因为空间不足或缺乏足够支撑未能装入容器。</span>
+                        </div>
+                    </div>
+                </div>
+
+
+            <p class="viewport-hint">拖拽旋转 / 右键平移 / 滚轮缩放 / 手动模式双击选中</p>
+
+            <!-- 碰撞悬浮警示条 -->
+            <div id="collision-alert" class="alert-banner" style="display: none;" role="status" aria-live="polite">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                <div class="alert-banner-text">检测到碰撞或溢出容器！放置无效</div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 弹窗提示 Modal -->
+    <div id="warning-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-icon" id="modal-icon-container">
+                    <!-- 动态插入 SVG 图标 -->
+                </div>
+                <h3 id="modal-title">装箱提示</h3>
+            </div>
+            <div class="modal-body" id="modal-body-text">
+                <!-- 动态插入提示文字 -->
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" id="modal-close-btn">确定</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 计算进度 Modal -->
+    <div id="loading-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="计算加载中">
+        <div class="modal-content">
+            <div>
+                <div class="loading-spinner"></div>
+            </div>
+            <h3>智能装箱计算中</h3>
+            <p id="loading-description" role="status">
+                正在寻找可行装箱方案…
+            </p>
+            <div class="loading-track" role="progressbar" aria-label="装箱计算进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="loading-progress"></div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="cancel-pack-btn">取消计算</button>
+        </div>
+    </div>
+
+    <!-- 关于系统 Modal (Bilingual About Modal) -->
+    <div id="about-modal" class="modal-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="modal-icon">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                </div>
+                <h3 id="about-modal-title">关于系统 / About System</h3>
+            </div>
+
+            <!-- 语言切换标签 -->
+            <div class="tab-container">
+                <button type="button" id="about-tab-zh" class="tab active">
+                    简体中文
+                </button>
+                <button type="button" id="about-tab-en" class="tab">
+                    English
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <!-- 中文内容 -->
+                <div id="about-content-zh">
+                    <p>默认通过本机 Packvium 服务求解长方体装箱，可查看多个容器和备选方案，也可切换到使用浏览器 Worker 的 Xebet 单箱算法。</p>
+                    <p>在自动模式查看三维布局并逐件回放。回放顺序按位置生成，仅用于查看布局。进入手动模式可选择、拖动、旋转物品，完成调整后点击“校验编辑布局”。</p>
+                    <p>体积泡货值按当前容器体积（cm³）除以泡货系数计算。规则校验仅覆盖工作台中启用的 Packvium 约束。</p>
+                </div>
+
+                <!-- 英文内容 -->
+                <div id="about-content-en" style="display: none;">
+                    <p>The workbench uses a local Packvium service to pack cuboids and review multi-container plans. The original single-container Xebet solver remains available through browser Web Workers.</p>
+                    <p>Use the timeline to see how the layout comes together. Playback follows item positions. In manual mode, select, drag, or rotate items, then send the edited layout to Packvium for validation.</p>
+                    <p>Dimensional weight is the selected container’s volume in cm³ divided by the configured volumetric divisor. The validator checks the enabled Packvium rules.</p>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" id="about-tour-btn">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                    使用指南 / User Guide
+                </button>
+                <button type="button" class="btn btn-secondary" id="about-github-btn">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
+                    GitHub
+                </button>
+                <button type="button" class="btn btn-primary" id="about-close-btn">关闭 / Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 交互式功能导览 Overlay (Onboarding Tour overlay) -->
+    <div id="tour-overlay" class="tour-overlay" style="display: none;" role="dialog" aria-modal="true" aria-label="功能导览">
+        <div id="tour-highlight" class="tour-highlight"></div>
+        <div id="tour-tooltip" class="tour-tooltip">
+            <div class="tour-tooltip-header">
+                <span id="tour-step-badge" class="tour-step-badge">步骤 1 / 7 (Step 1 / 7)</span>
+            </div>
+            <div class="tour-tooltip-body">
+                <h3 id="tour-step-title" class="tour-step-title">欢迎使用</h3>
+                <div id="tour-step-desc" class="tour-step-desc">系统导览介绍</div>
+            </div>
+            <div class="tour-tooltip-footer">
+                <button type="button" id="tour-skip-btn" class="btn btn-secondary tour-btn-small">跳过 / Skip</button>
+                <div>
+                    <button type="button" id="tour-back-btn" class="btn btn-secondary tour-btn-small" style="display: none;">上一步 / Back</button>
+                    <button type="button" id="tour-next-btn" class="btn btn-primary tour-btn-small">下一步 / Next</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 按序载入本地算法库与应用控制器 -->
+    <script src="./packer.js" defer></script>
+    <script src="./cargo.js" defer></script>
+    <script src="./packing-jobs.js" defer></script>
+    <script src="./packvium-layout.js" defer></script>
+    <script src="./packvium-api.js" defer></script>
+    <script src="./packvium-workbench.js" defer></script>
+    <script src="./xebet-editor.js" defer></script>
+    <script src="./item-labels.js" defer></script>
+    <script src="./app.js" defer></script>
+</body>
+</html>
